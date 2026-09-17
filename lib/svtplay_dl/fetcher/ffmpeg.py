@@ -1,6 +1,7 @@
 import logging
 import os
 import subprocess
+from collections import deque
 from shutil import which
 
 from svtplay_dl.error import UIException
@@ -40,6 +41,8 @@ class FFMPEG(VideoRetriever):
         return "hls"  # ffmpeg hack to workaround
 
     def download(self):
+        print(f"self.url in FFMPEG: {self.url}")
+        print(f"self.audio in FFMPEG: {self.audio}")
         self.output_extention = "ts"
         playlist_file_audio = None
         cookies = self.kwargs.get("cookies", None)
@@ -68,7 +71,7 @@ class FFMPEG(VideoRetriever):
 
         protocol_whitelist = [
             "-protocol_whitelist",
-            "file,http,https,tcp,tls,crypto",
+            "file,http,https,httpproxy,tcp,tls,crypto",
             "-allowed_extensions",
             "ALL",
         ]
@@ -83,27 +86,38 @@ class FFMPEG(VideoRetriever):
             "-nostats",
             "-loglevel",
             "error",
+            "-map",  "0:v:0",
+            "-map", "1:a:0",
+            "-t",
+            "120",
             str(filename),
         ]
 
+        print(f"ffmpeg cmd is\n {cmd}")
+        #return
         returncode = self._run_with_progress(cmd, total_duration)
         if returncode == 0:
             self.finished = True
             self.audio = None
         if os.path.isfile(playlist_file):
             os.remove(playlist_file)
-        if os.path.isfile(playlist_file_audio):
+        if playlist_file_audio is not None and os.path.isfile(playlist_file_audio):
             os.remove(playlist_file_audio)
 
     def _run_with_progress(self, cmd, total_duration):
         eta = ETA(int(total_duration)) if total_duration else None
-        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        # Drain diagnostics and progress together so neither output pipe can fill up.
+        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
 
+        recent_output = deque(maxlen=100)
         out_time = 0.0
         for line in process.stdout:
+            recent_output.append(line)
+            logging.debug("ffmpeg: %s", line.rstrip())
             key, _, value = line.strip().partition("=")
-            if key == "out_time":
-                out_time = _parse_out_time(value)
+            if key != "out_time":
+                continue
+            out_time = _parse_out_time(value)
 
             if not self.config.get("silent") and total_duration:
                 pos = min(int(out_time), int(total_duration))
@@ -114,10 +128,10 @@ class FFMPEG(VideoRetriever):
                 progressbar(int(total_duration), pos, msg)
 
         process.wait()
+        process.stdout.close()
         if not self.config.get("silent"):
             progress_stream.write("\n")
 
-        stderr = process.stderr.read()
         if process.returncode != 0:
-            logging.error("Something went wrong: %s", stderr.strip())
+            logging.error("Something went wrong: %s", "".join(recent_output).strip())
         return process.returncode

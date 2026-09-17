@@ -50,6 +50,10 @@ def hlsparse(config, res, url, output, **kwargs):
 
 
 def _hlsparse(config, text, url, output, **kwargs):
+    #hacking for pluto. Let's have only audio described audio only
+    text = "".join(line for line in text.splitlines(keepends=True) if 'NAME="English [Original]"' not in line)
+    print(f"Now text is {text}")
+
     m3u8 = M3U8(text)
     fetcher = kwargs.pop("fetcher", HLS)
     keycookie = kwargs.pop("keycookie", None)
