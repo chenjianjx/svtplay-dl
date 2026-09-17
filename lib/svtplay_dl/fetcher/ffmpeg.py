@@ -88,8 +88,8 @@ class FFMPEG(VideoRetriever):
             "error",
             "-map",  "0:v:0",
             "-map", "1:a:0",
-            "-t",
-            "120",
+            # "-t",
+            # "30",
             str(filename),
         ]
 
